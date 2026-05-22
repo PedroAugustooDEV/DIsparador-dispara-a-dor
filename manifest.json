@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "PRO Sender | Operacional",
+  "version": "3.0.0",
+  "description": "Disparador de texto puro com rastreamento ativo de erros.",
+  "permissions": ["storage", "tabs", "scripting"],
+  "host_permissions": ["https://web.whatsapp.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PRO Sender"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["inject.js"],
+      "matches": ["https://web.whatsapp.com/*"]
+    }
+  ]
+}
