@@ -1,320 +1,134 @@
 (() => {
-  if (window.__DISPARATUDO_INJECT_LOADED__) return;
-  window.__DISPARATUDO_INJECT_LOADED__ = true;
-
-  const ENGINE_CHANNEL = "PRO_ENGINE";
-  const COMMAND_CHANNEL = "PRO_COMMAND";
-  const RESPONSE_CHANNEL = "PRO_RESPONSE";
-
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  const postEngine = (action, extra = {}) => {
-    window.postMessage({ channel: ENGINE_CHANNEL, action, ...extra }, "*");
-  };
-
-  const getSerializedId = (id) => {
-    const raw = String(id || "").trim();
-    if (!raw) throw new Error("Número vazio.");
-    return raw.includes("@") ? raw : `${raw.replace(/\D/g, "")}@c.us`;
-  };
-
-  const getChunk = () => {
-    return (
-      window.webpackChunkbuild ||
-      window.webpackChunkwhatsapp_web_client ||
-      window.webpackChunkwhatsapp_web_client_legacy ||
-      null
-    );
-  };
-
-  const safeRequire = (name) => {
+  const safeRequire = (modName) => {
     try {
-      if (typeof window.require !== "function") return null;
-      return window.require(name);
+      return window.require ? window.require(modName) : null;
     } catch (_) {
       return null;
     }
   };
 
-  const collectWebpackModules = () => {
-    const chunk = getChunk();
-    const modules = {};
+  const initStore = () => {
+    return new Promise((resolve, reject) => {
+      try {
+        window.Store = {};
 
-    if (!chunk || typeof chunk.push !== "function") return modules;
-
-    try {
-      const id = `disparatudo_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-      chunk.push([
-        [id],
-        {},
-        (req) => {
-          if (!req || !req.m) return;
-          Object.keys(req.m).forEach((key) => {
-            try {
-              const mod = req(key);
-              if (mod) modules[key] = mod;
-            } catch (_) {}
-          });
-        },
-      ]);
-    } catch (_) {}
-
-    return modules;
-  };
-
-  const createFinder = (modules) => {
-    const list = Object.values(modules || {}).filter(Boolean);
-
-    const findModule = (condition) => {
-      for (const mod of list) {
-        try {
-          if (typeof condition === "string") {
-            if (mod && Object.prototype.hasOwnProperty.call(mod, condition)) return mod;
-            if (mod?.default && Object.prototype.hasOwnProperty.call(mod.default, condition)) return mod;
-          } else if (typeof condition === "function") {
-            const result = condition(mod);
-            if (result) return result === true ? mod : result;
-          }
-        } catch (_) {}
-      }
-      return null;
-    };
-
-    return { findModule };
-  };
-
-  const mapStoreFromRequire = () => {
-    const Store = (window.Store = window.Store || {});
-
-    const chatCollection = safeRequire("WAWebChatCollection");
-    const contactCollection = safeRequire("WAWebContactCollection");
-    const businessProfile = safeRequire("WAWebBusinessProfileCollection");
-
-    Store.Chat = Store.Chat || chatCollection?.ChatCollection;
-    Store.Contact = Store.Contact || contactCollection?.ContactCollection;
-    Store.BusinessProfile = Store.BusinessProfile || businessProfile?.BusinessProfileCollection;
-    Store.WidFactory = Store.WidFactory || safeRequire("WAWebWidFactory");
-    Store.TextMsgChatAction = Store.TextMsgChatAction || safeRequire("WAWebSendTextMsgChatAction");
-    Store.SendMessage = Store.SendMessage || safeRequire("WAWebSendMsgChatAction");
-    Store.FindChat = Store.FindChat || safeRequire("WAWebFindChatAction");
-
-    return Store;
-  };
-
-  const mapStoreFromWebpack = () => {
-    const Store = (window.Store = window.Store || {});
-    const modules = collectWebpackModules();
-    const { findModule } = createFinder(modules);
-
-    const collections = findModule((m) => m?.default?.Chat && m?.default?.Msg ? m.default : null);
-    if (collections) Object.assign(Store, collections);
-
-    Store.Chat =
-      Store.Chat ||
-      findModule((m) => m?.ChatCollection ? m.ChatCollection : null) ||
-      findModule((m) => m?.default?.Chat ? m.default.Chat : null);
-
-    Store.Contact =
-      Store.Contact ||
-      findModule((m) => m?.ContactCollection ? m.ContactCollection : null) ||
-      findModule((m) => m?.default?.Contact ? m.default.Contact : null) ||
-      findModule((m) => m?.find && m?.get ? m : null);
-
-    Store.WidFactory =
-      Store.WidFactory ||
-      findModule((m) => m?.createWid && m?.createWidFromWidLike ? m : null) ||
-      findModule((m) => m?.createWid ? m : null);
-
-    Store.TextMsgChatAction =
-      Store.TextMsgChatAction ||
-      findModule((m) => m?.sendTextMsgToChat ? m : null);
-
-    Store.SendMessage =
-      Store.SendMessage ||
-      findModule((m) => m?.addAndSendMsgToChat ? m : null);
-
-    Store.FindChat =
-      Store.FindChat ||
-      findModule((m) => m?.findOrCreateLatestChat ? m : null);
-
-    Store.BusinessProfile =
-      Store.BusinessProfile ||
-      findModule((m) => m?._findAndParse && m?._find ? m : null);
-
-    return Store;
-  };
-
-  const patchChatSendMessage = () => {
-    const Store = window.Store || {};
-    const proto = Store.Chat?.modelClass?.prototype;
-    const textSender = Store.TextMsgChatAction?.sendTextMsgToChat;
-
-    if (proto && typeof textSender === "function" && !proto.__disparatudoPatched) {
-      const original = proto.sendMessage;
-      proto.sendMessage = function (...args) {
-        try {
-          return textSender(this, ...args);
-        } catch (err) {
-          if (typeof original === "function") return original.apply(this, args);
-          throw err;
+        // 1. Rota Moderna (WAWeb Modules - Padrão atual do WhatsApp Web)
+        if (window.require) {
+          window.Store.Chat = safeRequire("WAWebChatCollection")?.ChatCollection;
+          window.Store.Contact = safeRequire("WAWebContactCollection")?.ContactCollection;
+          window.Store.SendMessage = safeRequire("WAWebSendMsgChatAction")?.addAndSendMsgToChat;
+          window.Store.WidFactory = safeRequire("WAWebWidFactory");
+          window.Store.FindChat = safeRequire("WAWebFindChatAction");
+          window.Store.QueryExists = safeRequire("WAWebQueryExistsJob");
+          window.Store.Cmd = safeRequire("WAWebCmd")?.Cmd;
         }
-      };
-      proto.__disparatudoPatched = true;
-    }
 
-    if (Store.Chat && !Store.Chat._find) {
-      Store.Chat._findAndParse = Store.Chat._findAndParse || Store.BusinessProfile?._findAndParse;
-      Store.Chat._find = Store.Chat._find || Store.BusinessProfile?._find;
-    }
-  };
+        // 2. Rota de Fallback (Webpack Chunk, caso window.require não exponha algum módulo)
+        if (!window.Store.Chat || !window.Store.SendMessage || !window.Store.WidFactory) {
+          const chunk = window.webpackChunkbuild || window.webpackChunkwhatsapp_web_client;
+          if (chunk) {
+            const id = Math.random().toString(36).substring(7);
+            chunk.push([
+              [id], {}, (i) => {
+                Object.keys(i.m).forEach((key) => {
+                  try {
+                    const mod = i(key);
+                    if (!mod) return;
+                    if (!window.Store.Chat && mod.default?.Chat) window.Store.Chat = mod.default.Chat;
+                    if (!window.Store.SendMessage && mod.addAndSendMsgToChat) window.Store.SendMessage = mod.addAndSendMsgToChat;
+                    if (!window.Store.FindChat && mod.findOrCreateLatestChat) window.Store.FindChat = mod;
+                    if (!window.Store.WidFactory && mod.createWid) window.Store.WidFactory = mod;
+                    if (!window.Store.Contact && mod.default?.Contact) window.Store.Contact = mod.default.Contact;
+                  } catch (_) {}
+                });
+              }
+            ]);
+          }
+        }
 
-  const validateStore = () => {
-    const Store = window.Store || {};
-    const hasChat = !!Store.Chat;
-    const hasWid = !!Store.WidFactory?.createWid;
-    const hasSender = !!(
-      Store.TextMsgChatAction?.sendTextMsgToChat ||
-      Store.SendMessage?.addAndSendMsgToChat
-    );
-
-    if (!hasChat) throw new Error("Módulo Chat não encontrado no WhatsApp Web.");
-    if (!hasWid) throw new Error("Módulo WidFactory/createWid não encontrado no WhatsApp Web.");
-    if (!hasSender) throw new Error("Módulo de envio de texto não encontrado no WhatsApp Web.");
-
-    return true;
-  };
-
-  const initStore = async () => {
-    window.Store = window.Store || {};
-
-    mapStoreFromRequire();
-    mapStoreFromWebpack();
-    patchChatSendMessage();
-    validateStore();
-
-    window.Store.InitType = window.Store.InitType || "disparatudo_safe_mapper";
-    return window.Store;
-  };
-
-  const findOrCreateChat = async (id) => {
-    const Store = window.Store || {};
-    const serializedId = getSerializedId(id);
-
-    let chat = Store.Chat?.get?.(serializedId);
-    if (chat) return chat;
-
-    const wid = Store.WidFactory?.createWid?.(serializedId);
-    if (!wid) throw new Error(`Não foi possível criar Wid para ${serializedId}.`);
-
-    if (Store.Contact?.find) {
-      try {
-        await Store.Contact.find(wid);
-      } catch (_) {}
-    }
-
-    if (Store.FindChat?.findOrCreateLatestChat) {
-      try {
-        const result = await Store.FindChat.findOrCreateLatestChat(wid);
-        chat = result?.chat || result;
-        if (chat) return chat;
-      } catch (_) {}
-    }
-
-    if (Store.Chat?.find) {
-      try {
-        chat = await Store.Chat.find(wid);
-        if (chat) return chat;
-      } catch (_) {}
-    }
-
-    chat = Store.Chat?.get?.(serializedId);
-    if (chat) return chat;
-
-    return null;
+        if (window.Store.Chat && window.Store.SendMessage && window.Store.WidFactory) {
+          resolve();
+        } else {
+          reject(new Error(`Módulos ausentes -> Chat:${!!window.Store.Chat} | Send:${!!window.Store.SendMessage} | Wid:${!!window.Store.WidFactory}`));
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
   };
 
   const initPros = () => {
-    window.PROS = window.PROS || {};
-
-    window.PROS.findOrCreateChat = findOrCreateChat;
-
+    window.PROS = {};
     window.PROS.sendMessage = async (id, message) => {
-      if (!window.Store?.Chat) await initStore();
+      const wid = window.Store.WidFactory.createWid(id);
 
-      const Store = window.Store;
-      const chat = await findOrCreateChat(id);
-      if (!chat) throw new Error(`Chat não encontrado para ${getSerializedId(id)}.`);
-
-      if (typeof chat.sendMessage === "function") {
-        await chat.sendMessage(message);
-        return true;
+      // Passo 1: Consultar o servidor da Meta para validar o número e baixar o LID
+      if (window.Store.QueryExists?.queryWidExists) {
+        const existsRes = await window.Store.QueryExists.queryWidExists(wid).catch(() => null);
+        if (existsRes && existsRes.wid === null) {
+          throw new Error("Número não possui conta ativa no WhatsApp.");
+        }
       }
 
-      if (typeof Store.TextMsgChatAction?.sendTextMsgToChat === "function") {
-        await Store.TextMsgChatAction.sendTextMsgToChat(chat, message);
-        return true;
+      // Passo 2: Sincronizar o contato na coleção local
+      if (window.Store.Contact?.find) {
+        await window.Store.Contact.find(wid).catch(() => null);
       }
 
-      const addAndSend = Store.SendMessage?.addAndSendMsgToChat;
-      if (typeof addAndSend === "function") {
-        const result = addAndSend(chat, { type: "chat", body: message });
-        if (Array.isArray(result) && result[0]?.then) await result[0];
-        else if (result?.then) await result;
-        return true;
+      // Passo 3: Localizar ou criar o objeto de conversa
+      let chat = window.Store.Chat.get(wid) || window.Store.Chat.get(id);
+      if (!chat && window.Store.FindChat?.findOrCreateLatestChat) {
+        const res = await window.Store.FindChat.findOrCreateLatestChat(wid);
+        chat = res?.chat || res;
       }
 
-      throw new Error("Nenhum método de envio compatível foi encontrado.");
+      if (!chat) {
+        throw new Error("Não foi possível criar a sessão de chat para este número.");
+      }
+
+      // Passo 4: Hidratar o chat via Cmd (garante que o LID e as chaves estejam prontos)
+      if (window.Store.Cmd?.openChatBottom) {
+        await window.Store.Cmd.openChatBottom(chat).catch(() => null);
+        await new Promise((r) => setTimeout(r, 400));
+      }
+
+      // Passo 5: Disparo do texto
+      await window.Store.SendMessage(chat, { type: "chat", body: message });
     };
   };
 
-  const waitForWhatsApp = async () => {
-    for (let i = 0; i < 90; i++) {
-      if (document.querySelector("#pane-side")) return true;
-      await sleep(1000);
+  let attempts = 0;
+  const checkReady = setInterval(() => {
+    if (document.querySelector("#pane-side")) {
+      initStore()
+        .then(() => {
+          clearInterval(checkReady);
+          initPros();
+          window.postMessage({ channel: "PRO_ENGINE", action: "READY" }, "*");
+        })
+        .catch((err) => {
+          attempts++;
+          if (attempts >= 10) {
+            clearInterval(checkReady);
+            window.postMessage({ channel: "PRO_ENGINE", action: "ERROR", error: err.message, path: "inject.js -> initStore" }, "*");
+          }
+        });
     }
-    throw new Error("WhatsApp Web não carregou completamente.");
-  };
-
-  const boot = async () => {
-    try {
-      await waitForWhatsApp();
-      await initStore();
-      initPros();
-      postEngine("READY");
-    } catch (err) {
-      postEngine("ERROR", {
-        error: err?.message || String(err),
-        path: "inject.js -> initStore",
-      });
-    }
-  };
+  }, 1000);
 
   window.addEventListener("message", async (e) => {
-    if (e.source !== window || !e.data || e.data.channel !== COMMAND_CHANNEL) return;
-
+    if (e.source !== window || !e.data || e.data.channel !== "PRO_COMMAND") return;
     const { requestId, number, message } = e.data;
 
     try {
       if (!window.PROS?.sendMessage) {
-        await initStore();
-        initPros();
+        throw new Error("Motor PROS ainda não inicializado. Dê F5 no WhatsApp Web.");
       }
-
-      await window.PROS.sendMessage(number, message || "");
-      window.postMessage({ channel: RESPONSE_CHANNEL, requestId, ok: true }, "*");
+      const formattedNumber = number.includes("@") ? number : `${number}@c.us`;
+      await window.PROS.sendMessage(formattedNumber, message);
+      window.postMessage({ channel: "PRO_RESPONSE", requestId, ok: true }, "*");
     } catch (err) {
-      window.postMessage(
-        {
-          channel: RESPONSE_CHANNEL,
-          requestId,
-          ok: false,
-          error: err?.message || String(err),
-          path: "inject.js -> PROS.sendMessage",
-        },
-        "*"
-      );
+      window.postMessage({ channel: "PRO_RESPONSE", requestId, ok: false, error: err.message, path: "inject.js -> PROS.sendMessage" }, "*");
     }
   });
-
-  boot();
 })();
